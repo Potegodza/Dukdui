@@ -740,7 +740,32 @@ function clearCall(call) {
     }
 }
 
+async function saveCallHistory(call, endedAt) {
+    const durationSeconds = Math.max(
+        0,
+        Math.floor((endedAt - call.startedAt) / 1000)
+    );
+    const callLabel = call.callType === 'video' ? 'วิดีโอคอล' : 'โทรเสียง';
+
+    await firestore.collection('matches').doc(call.matchId)
+        .collection('messages').doc(call.id).set({
+            authorId: call.callerUid,
+            text: callLabel,
+            type: 'call',
+            callType: call.callType,
+            durationSeconds,
+            sentAt: new Date(endedAt)
+        });
+}
+
 function finishCall(call, callerEvent, calleeEvent, payload, exceptSocketId = null) {
+    if (call.status === 'active' && !call.historySaved) {
+        call.historySaved = true;
+        saveCallHistory(call, Date.now()).catch((error) => {
+            console.error('บันทึกประวัติการโทรไม่สำเร็จ:', error);
+        });
+    }
+
     const caller = io.sockets.sockets.get(call.callerSocketId);
     if (caller?.connected && caller.id !== exceptSocketId) {
         caller.emit(callerEvent, payload);
@@ -1038,6 +1063,7 @@ io.on('connection', (socket) => {
             }
 
             call.status = 'active';
+            call.startedAt = Date.now();
             clearTimeout(call.ringTimeout);
             call.calleeSocketId = socket.id;
             socket.activeCallId = call.id;

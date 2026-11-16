@@ -88,6 +88,23 @@
             transform: scaleX(-1);
         }
 
+        #cameraOff {
+            position: absolute;
+            right: 16px;
+            bottom: 16px;
+            z-index: 1;
+            display: none;
+            width: 25%;
+            aspect-ratio: 4 / 3;
+            align-items: center;
+            justify-content: center;
+            border-radius: 12px;
+            background: #181818;
+            color: #fff;
+            font-size: 13px;
+            text-align: center;
+        }
+
         #status {
             position: absolute;
             inset: 0;
@@ -133,6 +150,10 @@
             background: #ef4444;
         }
 
+        #toggleCamera {
+            background: #313131;
+        }
+
         #report {
             background: #f59e0b;
         }
@@ -145,6 +166,7 @@
         #next:focus-visible,
         #report:focus-visible,
         #leave:focus-visible,
+        #toggleCamera:focus-visible,
         #start:focus-visible {
             outline: 3px solid #f8d77b;
             outline-offset: 3px;
@@ -249,11 +271,13 @@
             <div class="stage">
                 <video id="other" autoplay playsinline></video>
                 <video id="me" autoplay muted playsinline></video>
+                <div id="cameraOff" role="status" aria-live="polite">ปิดกล้องอยู่</div>
                 <div id="status">กำลังเปิดกล้อง...</div>
             </div>
 
             <div class="buttons">
                 <button id="start" disabled>เริ่มสุ่มจับคู่</button>
+                <button id="toggleCamera" type="button" disabled>ปิดกล้อง</button>
                 <button id="like" disabled>♡ ถูกใจ</button>
                 <button id="next" disabled>ถัดไป</button>
                 <button id="report" disabled>⚑ รายงาน</button>
@@ -343,9 +367,11 @@
         // DOM elements
         const meVideo = document.getElementById('me');
         const otherVideo = document.getElementById('other');
+        const cameraOff = document.getElementById('cameraOff');
         const statusBox = document.getElementById('status');
 
         const startBtn = document.getElementById('start');
+        const toggleCameraBtn = document.getElementById('toggleCamera');
         const nextBtn = document.getElementById('next');
         const leaveBtn = document.getElementById('leave');
         const reportBtn = document.getElementById('report');
@@ -387,17 +413,27 @@
                 });
 
                 meVideo.srcObject = localStream;
+                toggleCameraBtn.disabled = false;
+                updateCameraControl();
                 startBtn.disabled = !identified;
 
                 showStatus(identified ? 'กดปุ่ม "เริ่มสุ่มจับคู่" เพื่อเริ่มคุย' : 'กำลังยืนยันบัญชี...');
 
             } catch (err) {
                 console.error('Camera error:', err);
+                toggleCameraBtn.disabled = true;
 
                 showStatus(
                     'เปิดกล้องไม่ได้ (' + err.name + ') กรุณากดอนุญาตกล้องและไมโครโฟน'
                 );
             }
+        }
+
+        function updateCameraControl() {
+            const videoTrack = localStream?.getVideoTracks()[0];
+            const cameraEnabled = Boolean(videoTrack?.enabled);
+            toggleCameraBtn.textContent = cameraEnabled ? 'ปิดกล้อง' : 'เปิดกล้อง';
+            cameraOff.style.display = videoTrack && !cameraEnabled ? 'flex' : 'none';
         }
 
         // Close peer connection
@@ -460,6 +496,13 @@
             socket.emit('join', {
                 topic: selectedTopic
             });
+        };
+
+        toggleCameraBtn.onclick = () => {
+            const videoTrack = localStream?.getVideoTracks()[0];
+            if (!videoTrack) return;
+            videoTrack.enabled = !videoTrack.enabled;
+            updateCameraControl();
         };
 
         // Find next partner
@@ -732,6 +775,18 @@ submitReportBtn.onclick = () => {
             reportBtn.disabled = true;
             resetLikeState();
             showStatus('การเชื่อมต่อขาดหาย กำลังเชื่อมต่อใหม่...');
+        });
+
+        window.addEventListener('pagehide', () => {
+            if (socket.connected) {
+                socket.emit('leave');
+                socket.disconnect();
+            }
+            closePeer();
+            for (const track of localStream?.getTracks() || []) {
+                track.stop();
+            }
+            localStream = null;
         });
 
         onAuthStateChanged(auth, user => {

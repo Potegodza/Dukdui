@@ -164,6 +164,15 @@ function showMessageState(text) {
   chatMessages.append(state);
 }
 
+function formatCallDuration(durationSeconds) {
+  if (!Number.isFinite(durationSeconds) || durationSeconds < 0) {
+    return "ระยะเวลาไม่พร้อมใช้งาน";
+  }
+  const minutes = Math.floor(durationSeconds / 60);
+  const seconds = durationSeconds % 60;
+  return `ระยะเวลา ${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
 function renderMessages(documents) {
   chatMessages.replaceChildren();
   if (documents.length === 0) {
@@ -175,7 +184,17 @@ function renderMessages(documents) {
     const message = messageDocument.data();
     const messageEl = document.createElement("div");
     messageEl.className = `message ${message.authorId === currentUser.uid ? "outgoing" : "incoming"}`;
-    messageEl.append(document.createTextNode(message.text));
+    if (message.type === "call") {
+      const callTitle = document.createElement("strong");
+      callTitle.className = "call-history-title";
+      callTitle.textContent = message.callType === "video" ? "วิดีโอคอล" : "โทรเสียง";
+      const callDuration = document.createElement("span");
+      callDuration.className = "call-history-duration";
+      callDuration.textContent = formatCallDuration(message.durationSeconds);
+      messageEl.append(callTitle, callDuration);
+    } else {
+      messageEl.append(document.createTextNode(message.text));
+    }
 
     const time = document.createElement("span");
     time.className = "msg-time";
@@ -827,6 +846,20 @@ toggleCameraBtn.addEventListener("click", () => {
   if (!videoTrack) return;
   videoTrack.enabled = !videoTrack.enabled;
   toggleCameraBtn.textContent = videoTrack.enabled ? "ปิดกล้อง" : "เปิดกล้อง";
+});
+window.addEventListener("pagehide", () => {
+  const call = activeCall;
+  if (callSocket?.connected && call?.callId) {
+    if (call.role === "caller" && call.status === "ringing") {
+      callSocket.emit("call:cancel", { callId: call.callId });
+    } else if (call.role === "callee" && call.status !== "active") {
+      callSocket.emit("call:decline", { callId: call.callId });
+    } else {
+      callSocket.emit("call:hangup", { callId: call.callId });
+    }
+  }
+  closeCallUi();
+  callSocket?.disconnect();
 });
 removeFriendBtn.addEventListener("click", () => openFriendAction("remove"));
 blockFriendBtn.addEventListener("click", () => openFriendAction("block"));

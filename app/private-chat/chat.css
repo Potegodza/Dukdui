@@ -314,6 +314,16 @@ input {
     align-self: flex-end;
 }
 
+.call-history-title,
+.call-history-duration {
+    display: block;
+}
+
+.call-history-duration {
+    margin-top: 4px;
+    color: #dbeafe;
+}
+
 .msg-time {
     font-size: 9px;
     color: #94a3b8;
