@@ -389,6 +389,8 @@
         let waitingCandidates = [];
         let currentMatchSessionId = null;
         let friendSaved = false;
+        let leftRandomChatForCall = false;
+        let cameraRequestId = 0;
 
         function resetLikeState() {
             currentMatchSessionId = null;
@@ -406,22 +408,29 @@
 
         // Open camera
         async function openCamera() {
+            const requestId = ++cameraRequestId;
             try {
-                localStream = await navigator.mediaDevices.getUserMedia({
+                const stream = await navigator.mediaDevices.getUserMedia({
                     video: true,
                     audio: true
                 });
 
+                if (requestId !== cameraRequestId || leftRandomChatForCall) {
+                    for (const track of stream.getTracks()) track.stop();
+                    return;
+                }
+                localStream = stream;
                 meVideo.srcObject = localStream;
                 toggleCameraBtn.disabled = false;
                 updateCameraControl();
-                startBtn.disabled = !identified;
+                startBtn.disabled = !identified || leftRandomChatForCall;
 
                 showStatus(identified ? 'กดปุ่ม "เริ่มสุ่มจับคู่" เพื่อเริ่มคุย' : 'กำลังยืนยันบัญชี...');
 
             } catch (err) {
                 console.error('Camera error:', err);
                 toggleCameraBtn.disabled = true;
+                startBtn.disabled = true;
 
                 showStatus(
                     'เปิดกล้องไม่ได้ (' + err.name + ') กรุณากดอนุญาตกล้องและไมโครโฟน'
@@ -435,6 +444,39 @@
             toggleCameraBtn.textContent = cameraEnabled ? 'ปิดกล้อง' : 'เปิดกล้อง';
             cameraOff.style.display = videoTrack && !cameraEnabled ? 'flex' : 'none';
         }
+
+        function leaveRandomChatForCall() {
+            if (leftRandomChatForCall) return;
+            leftRandomChatForCall = true;
+            cameraRequestId += 1;
+            if (socket.connected) socket.emit('leave');
+            closePeer();
+            for (const track of localStream?.getTracks() || []) {
+                track.stop();
+            }
+            localStream = null;
+            meVideo.srcObject = null;
+            toggleCameraBtn.disabled = true;
+            updateCameraControl();
+            startBtn.disabled = true;
+            nextBtn.disabled = true;
+            leaveBtn.disabled = true;
+            reportBtn.disabled = true;
+            resetLikeState();
+            showStatus('ออกจากการสุ่มคุยเพื่อรับสายแล้ว');
+        }
+
+        function restoreRandomChatAfterCall() {
+            if (!leftRandomChatForCall) return;
+            leftRandomChatForCall = false;
+            showStatus('วางสายแล้ว กำลังเปิดกล้องเพื่อเริ่มสุ่มคุยใหม่');
+            if (identified) {
+                openCamera();
+            }
+        }
+
+        window.addEventListener('dukdui:call-accepting', leaveRandomChatForCall);
+        window.addEventListener('dukdui:call-closed', restoreRandomChatAfterCall);
 
         // Close peer connection
         function closePeer() {
@@ -475,6 +517,7 @@
         startBtn.onclick = () => {
             const selectedTopic = sessionStorage.getItem('selectedTopic');
 
+            if (leftRandomChatForCall) return;
             if (!identified) {
                 showStatus('กรุณาเข้าสู่ระบบก่อนเริ่มใช้งาน');
                 return;
@@ -740,6 +783,10 @@ submitReportBtn.onclick = () => {
 
         socket.on('connect', () => {
             identified = true;
+            if (leftRandomChatForCall) {
+                startBtn.disabled = true;
+                return;
+            }
             if (localStream) {
                 startBtn.disabled = false;
                 showStatus('ยืนยันบัญชีแล้ว กดเริ่มสุ่มจับคู่ได้เลย');
@@ -778,6 +825,7 @@ submitReportBtn.onclick = () => {
         });
 
         window.addEventListener('pagehide', () => {
+            cameraRequestId += 1;
             if (socket.connected) {
                 socket.emit('leave');
                 socket.disconnect();
@@ -803,6 +851,7 @@ submitReportBtn.onclick = () => {
         });
 
     </script>
+    <script type="module" src="/app/shared/call-presence.js"></script>
     <script src="/app/shared/navigation.js"></script>
 
 </body>
